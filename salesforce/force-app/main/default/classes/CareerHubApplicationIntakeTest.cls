@@ -54,6 +54,11 @@ private class CareerHubApplicationIntakeTest {
         System.runAs(reviewer()) {
             insert as system new Account(Name = 'Career Hub Queue Clean');
             Application_Intake__c item = stage('a000000000000001', 'Career Hub Queue Clean');
+            List<Application_Intake__c> pending = (List<Application_Intake__c>) JSON.deserialize(
+                CareerHubApplicationIntake.getQueueJson(false), List<Application_Intake__c>.class
+            );
+            System.assertEquals(1, pending.size());
+            System.assertEquals(item.Id, pending[0].Id);
             Test.startTest();
             System.assertEquals('Imported', CareerHubApplicationIntake.review(item.Id, null));
             System.assertEquals('Imported', CareerHubApplicationIntake.review(item.Id, null));
@@ -69,6 +74,11 @@ private class CareerHubApplicationIntakeTest {
                 SELECT Job_Application__c FROM Application_Intake__c WHERE Id = :item.Id
             ];
             System.assertEquals(application.Id, saved.Job_Application__c);
+            List<Application_Intake__c> completed = (List<Application_Intake__c>) JSON.deserialize(
+                CareerHubApplicationIntake.getQueueJson(true), List<Application_Intake__c>.class
+            );
+            System.assertEquals(1, completed.size());
+            System.assertEquals(application.Id, completed[0].Job_Application__c);
 
             item.Id = null;
             item.Source_Record_Key__c = 'gmail:a000000000000001';
@@ -132,24 +142,33 @@ private class CareerHubApplicationIntakeTest {
     }
 
     @IsTest
-    static void filtersOpenAndCompletedAndHoldsMissingEmployer() {
+    static void createsMissingEmployerAndReusesExistingEmployer() {
         System.runAs(reviewer()) {
             Account employer = new Account(Name = 'Career Hub Queue Available');
             insert as system employer;
-            Application_Intake__c missing = stage('a000000000000005', 'Career Hub Queue Not Found');
+            String newEmployerName = 'Career Hub Queue New Employer';
+            Application_Intake__c missing = stage('a000000000000005', newEmployerName);
             Application_Intake__c available = stage('a000000000000006', employer.Name);
             Test.startTest();
             System.assertEquals(2, CareerHubApplicationIntake.getQueue(false).size());
-            System.assertEquals('Needs Review', CareerHubApplicationIntake.review(missing.Id, null));
+            System.assertEquals('Imported', CareerHubApplicationIntake.review(missing.Id, null));
+            System.assertEquals('Imported', CareerHubApplicationIntake.review(missing.Id, null));
             System.assertEquals('Imported', CareerHubApplicationIntake.review(available.Id, null));
-            List<Application_Intake__c> openItems = CareerHubApplicationIntake.getQueue(false);
-            List<Application_Intake__c> completed = CareerHubApplicationIntake.getQueue(true);
+            System.assertEquals(0, CareerHubApplicationIntake.getQueue(false).size());
+            System.assertEquals(2, CareerHubApplicationIntake.getQueue(true).size());
             Test.stopTest();
 
-            System.assertEquals(1, openItems.size());
-            System.assertEquals(missing.Id, openItems[0].Id);
-            System.assertEquals(1, completed.size());
-            System.assertEquals(available.Id, completed[0].Id);
+            List<Account> created = [SELECT Id FROM Account WHERE Name = :newEmployerName];
+            System.assertEquals(1, created.size());
+            System.assertEquals(1, [SELECT COUNT() FROM Account WHERE Name = :employer.Name]);
+            Map<String, Id> employersByKey = new Map<String, Id>();
+            for (Job_Application__c application : [
+                SELECT Source_Job_Key__c, Employer__c FROM Job_Application__c
+            ]) {
+                employersByKey.put(application.Source_Job_Key__c, application.Employer__c);
+            }
+            System.assertEquals(created[0].Id, employersByKey.get('gmail:a000000000000005'));
+            System.assertEquals(employer.Id, employersByKey.get('gmail:a000000000000006'));
         }
     }
 
@@ -192,4 +211,73 @@ private class CareerHubApplicationIntakeTest {
         }
     }
 
+    @IsTest
+    static void importsPostingWithNewEmployerButHoldsMismatchedSourceKey() {
+        System.runAs(reviewer()) {
+            String employerName = 'Career Hub Posting Test Employer';
+            String url = 'https://www.linkedin.com/jobs/view/89012345';
+            Application_Intake__c valid = new Application_Intake__c(
+                Source_Record_Key__c = 'linkedin:89012345',
+                Source_Stage__c = 'Unknown',
+                Employer_Name__c = employerName,
+                Job_Title__c = 'CRM Platform Analyst',
+                Posting_URL__c = url
+            );
+            Application_Intake__c mismatched = new Application_Intake__c(
+                Source_Record_Key__c = 'linkedin:89012346',
+                Source_Stage__c = 'Unknown',
+                Employer_Name__c = 'Career Hub Unverified Posting Employer',
+                Job_Title__c = 'CRM Platform Analyst',
+                Posting_URL__c = url
+            );
+            insert new List<Application_Intake__c>{ valid, mismatched };
+
+            Test.startTest();
+            System.assertEquals('Needs Review', CareerHubApplicationIntake.review(mismatched.Id, null));
+            System.assertEquals('Imported', CareerHubApplicationIntake.review(valid.Id, null));
+            Test.stopTest();
+
+            Application_Intake__c held = [
+                SELECT Review_Detail__c, Job_Application__c FROM Application_Intake__c WHERE Id = :mismatched.Id
+            ];
+            System.assert(held.Review_Detail__c.contains('posting link does not match'));
+            System.assertEquals(null, held.Job_Application__c);
+            System.assertEquals(0, [
+                SELECT COUNT() FROM Account WHERE Name = 'Career Hub Unverified Posting Employer'
+            ]);
+            Job_Application__c imported = [
+                SELECT Employer__r.Name, Stage__c, Applied_Date__c, Posting_URL__c, Job_Source__c
+                FROM Job_Application__c WHERE Source_Job_Key__c = 'linkedin:89012345'
+            ];
+            System.assertEquals(employerName, imported.Employer__r.Name);
+            System.assertEquals('Discovered', imported.Stage__c);
+            System.assertEquals(null, imported.Applied_Date__c);
+            System.assertEquals(url, imported.Posting_URL__c);
+            System.assertEquals('LinkedIn', imported.Job_Source__c);
+        }
+    }
+
+    @IsTest
+    static void holdsUnavailableOverrideWithoutCreatingReplacementAccount() {
+        System.runAs(reviewer()) {
+            Account removed = new Account(Name = 'Career Hub Removed Override');
+            insert as system removed;
+            delete as system removed;
+            String employerName = 'Career Hub Unresolved Override Employer';
+            Application_Intake__c item = stage('a000000000000007', employerName);
+
+            Test.startTest();
+            System.assertEquals('Needs Review', CareerHubApplicationIntake.review(item.Id, removed.Id));
+            Test.stopTest();
+
+            Application_Intake__c held = [
+                SELECT Review_Detail__c, Employer__c, Job_Application__c
+                FROM Application_Intake__c WHERE Id = :item.Id
+            ];
+            System.assert(held.Review_Detail__c.contains('selected employer Account is unavailable'));
+            System.assertEquals(null, held.Employer__c);
+            System.assertEquals(null, held.Job_Application__c);
+            System.assertEquals(0, [SELECT COUNT() FROM Account WHERE Name = :employerName]);
+        }
+    }
 }

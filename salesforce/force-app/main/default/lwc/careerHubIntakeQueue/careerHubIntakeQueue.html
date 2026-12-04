@@ -20,7 +20,10 @@
                 onchange={handleToggle} disabled={busy}></lightning-input>
             <lightning-button class="slds-m-top_small" label="Refresh Queue" onclick={refreshQueue}
                 disabled={busy}></lightning-button>
-            <template lwc:if={queueError}>
+            <template lwc:if={loadingQueue}>
+                <p class="slds-m-vertical_small" role="status">Loading intake records…</p>
+            </template>
+            <template lwc:elseif={queueError}>
                 <p class="slds-text-color_error slds-m-vertical_small" role="alert">{queueError}</p>
             </template>
             <template lwc:elseif={hasRows}>
@@ -72,8 +75,23 @@
                 <div class="slds-m-top_medium slds-box">
                     <h3 class="slds-text-heading_small">{selectedRow.Job_Title__c}</h3>
                     <p>{selectedRow.Employer_Name__c}</p>
-                    <p>Stage in source: {selectedRow.Source_Stage__c}</p>
-                    <p>Applied date: {selectedRow.Applied_Date__c}</p>
+                    <template lwc:if={selectedRow.Posting_URL__c}>
+                        <p>Posting: <lightning-formatted-url value={selectedRow.Posting_URL__c} target="_blank"></lightning-formatted-url></p>
+                        <p>This posting will be saved as Discovered.</p>
+                    </template>
+                    <template lwc:else>
+                        <p>Stage in source: {selectedRow.Source_Stage__c}</p>
+                        <p>Applied date: {selectedRow.Applied_Date__c}</p>
+                    </template>
+                    <template lwc:if={selectedRow.Recruiting_Contact_Name__c}>
+                        <p>Recruiting contact: {selectedRow.Recruiting_Contact_Name__c}</p>
+                    </template>
+                    <template lwc:if={selectedRow.Recruiting_Email__c}>
+                        <p>Recruiting email: {selectedRow.Recruiting_Email__c}</p>
+                    </template>
+                    <template lwc:if={selectedRow.Recruiting_Phone__c}>
+                        <p>Recruiting phone: {selectedRow.Recruiting_Phone__c}</p>
+                    </template>
                     <template lwc:if={sourceNeedsCorrection}>
                         <lightning-record-edit-form object-api-name={intakeObject} record-id={selectedId}
                             onsuccess={handleSourceSaved}>
@@ -84,7 +102,7 @@
                             <lightning-button type="submit" label="Save Source Details" disabled={busy}></lightning-button>
                         </lightning-record-edit-form>
                     </template>
-                    <p class="slds-m-vertical_small">Leave the override blank to match an employer by name.</p>
+                    <p class="slds-m-vertical_small">Select an existing Account, or leave the override blank to match by name and create an Account if none exists.</p>
                     <lightning-record-picker label="Employer Account override" object-api-name="Account"
                         value={employerId} onchange={handleEmployer} disabled={busy}></lightning-record-picker>
                     <lightning-button class="slds-m-top_small" label="Check and Import" variant="brand"

@@ -1,5 +1,4 @@
-import { LightningElement, wire } from 'lwc';
-import { refreshApex } from '@salesforce/apex';
+import { LightningElement } from 'lwc';
 import { ShowToastEvent } from 'lightning/platformShowToastEvent';
 import APPLICATION_INTAKE from '@salesforce/schema/Application_Intake__c';
 import SOURCE_RECORD_KEY from '@salesforce/schema/Application_Intake__c.Source_Record_Key__c';
@@ -7,7 +6,7 @@ import EMPLOYER_NAME from '@salesforce/schema/Application_Intake__c.Employer_Nam
 import JOB_TITLE from '@salesforce/schema/Application_Intake__c.Job_Title__c';
 import SOURCE_STAGE from '@salesforce/schema/Application_Intake__c.Source_Stage__c';
 import APPLIED_DATE from '@salesforce/schema/Application_Intake__c.Applied_Date__c';
-import getQueue from '@salesforce/apex/CareerHubApplicationIntake.getQueue';
+import getQueueJson from '@salesforce/apex/CareerHubApplicationIntake.getQueueJson';
 import review from '@salesforce/apex/CareerHubApplicationIntake.review';
 
 export default class CareerHubIntakeQueue extends LightningElement {
@@ -21,26 +20,14 @@ export default class CareerHubIntakeQueue extends LightningElement {
     rows = [];
     queueError;
     actionError;
-    queueWire;
+    queueRequest = 0;
+    loadingQueue = false;
     selectedId;
     employerId;
     busy = false;
 
-    @wire(getQueue, { showCompleted: '$showCompleted' })
-    wiredQueue(result) {
-        this.queueWire = result;
-        if (result.data) {
-            this.rows = result.data.map((row) => ({
-                ...row,
-                applicationUrl: row.Job_Application__c
-                    ? '/lightning/r/Job_Application__c/' + row.Job_Application__c + '/view'
-                    : null
-            }));
-            this.queueError = undefined;
-        } else if (result.error) {
-            this.rows = [];
-            this.queueError = this.message(result.error);
-        }
+    connectedCallback() {
+        this.refreshQueue();
     }
 
     get hasRows() {
@@ -53,7 +40,7 @@ export default class CareerHubIntakeQueue extends LightningElement {
 
     get sourceNeedsCorrection() {
         const row = this.selectedRow;
-        return row && (!row.Applied_Date__c || row.Source_Stage__c !== 'Applied');
+        return row && !row.Posting_URL__c && (!row.Applied_Date__c || row.Source_Stage__c !== 'Applied');
     }
 
     async handleStaged() {
@@ -75,6 +62,7 @@ export default class CareerHubIntakeQueue extends LightningElement {
         this.actionError = undefined;
         this.rows = [];
         this.showCompleted = event.target.checked;
+        this.refreshQueue();
     }
 
     handleSelect(event) {
@@ -112,15 +100,41 @@ export default class CareerHubIntakeQueue extends LightningElement {
     }
 
     async refreshQueue() {
+        const request = ++this.queueRequest;
+        this.loadingQueue = true;
+        this.queueError = undefined;
         try {
-            if (this.queueWire) await refreshApex(this.queueWire);
-        } catch (error) {
-            this.queueError = this.message(error);
+            const payload = await getQueueJson({ showCompleted: this.showCompleted });
+            if (request !== this.queueRequest) return;
+            if (payload === null) {
+                this.rows = [];
+                this.queueError = 'Could not read the intake queue. Ask your admin to check your Application Intake Reviewer access.';
+                return;
+            }
+            const data = JSON.parse(payload);
+            this.rows = data.map((row) => ({
+                ...row,
+                applicationUrl: row.Job_Application__c
+                    ? '/lightning/r/Job_Application__c/' + row.Job_Application__c + '/view'
+                    : null
+            }));
+        } catch {
+            if (request !== this.queueRequest) return;
+            this.rows = [];
+            this.queueError = 'Could not load the intake queue. Try Refresh Queue again.';
+        } finally {
+            if (request === this.queueRequest) this.loadingQueue = false;
         }
     }
 
     message(error) {
-        return error?.body?.message || error?.message || 'An unexpected error occurred.';
+        const fallback = 'An unexpected error occurred.';
+        try {
+            return error?.body?.message || error?.message || fallback;
+        } catch {
+            // Some errors are wrapped by Lightning and their properties cannot be read.
+            return fallback;
+        }
     }
 
     toast(title, message, variant) {
