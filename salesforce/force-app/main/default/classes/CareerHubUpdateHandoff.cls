@@ -1,7 +1,15 @@
 public with sharing class CareerHubUpdateHandoff {
-    @TestVisible private static String cloudEndpoint = 'callout:Career_Hub_Cloud_Run/v2/';
+    private static final String CLOUD = 'callout:Career_Hub_Cloud_Run/v2/';
     private static final String LOCATION = 'projects/career-hub-512720/locations/us-central1/';
     private static final String JOB = 'jobs/career-hub-update-handoff';
+
+    public virtual class Transport {
+        public virtual HttpResponse send(HttpRequest request) {
+            return new Http().send(request);
+        }
+    }
+
+    @TestVisible private static Transport transport = new Transport();
 
     @AuraEnabled
     public static String startHandoff() {
@@ -39,7 +47,7 @@ public with sharing class CareerHubUpdateHandoff {
 
     private static Map<String, Object> callCloud(String method, String resource) {
         HttpRequest request = new HttpRequest();
-        request.setEndpoint(cloudEndpoint + resource);
+        request.setEndpoint(CLOUD + resource);
         request.setMethod(method);
         request.setTimeout(15000);
         if (method == 'POST') {
@@ -48,7 +56,7 @@ public with sharing class CareerHubUpdateHandoff {
         }
         HttpResponse response;
         try {
-            response = new Http().send(request);
+            response = transport.send(request);
         } catch (CalloutException ex) {
             throw new AuraHandledException('Could not confirm the handoff request. Check Cloud Run execution history before retrying.');
         }
