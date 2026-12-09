@@ -19,7 +19,7 @@ export default class CareerHubUpdateReview extends LightningElement {
     handoffPending = false;
     handoffTimer;
     monitorGeneration = 0;
-    cloudHistoryUrl = 'https://console.cloud.google.com/run/detail/us-central1/career-hub-update-handoff/executions?project=career-hub-512720';
+    cloudHistoryUrl = 'https://console.cloud.google.com/run/jobs?project=career-hub-512720';
 
     get canStartHandoff() {
         return canStartHandoff === true;
