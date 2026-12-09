@@ -36,6 +36,16 @@ public with sharing class CareerHubApplicationUpdate {
     }
 
     @AuraEnabled
+    public static List<Account> matchingEmployers(Id updateId) {
+        Application_Update__c item = [
+            SELECT Employer_Name__c FROM Application_Update__c WHERE Id = :updateId WITH USER_MODE
+        ];
+        if (String.isBlank(item.Employer_Name__c)) return new List<Account>();
+        String employer = item.Employer_Name__c.trim();
+        return [SELECT Id FROM Account WHERE Name = :employer WITH USER_MODE LIMIT 2];
+    }
+
+    @AuraEnabled
     public static String approve(Id updateId, Id applicationId, Datetime expectedApplicationVersion,
         Datetime expectedUpdateVersion) {
         try {

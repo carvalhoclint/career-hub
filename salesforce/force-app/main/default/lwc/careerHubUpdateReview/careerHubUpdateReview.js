@@ -1,9 +1,27 @@
-import { LightningElement } from 'lwc';
+import { LightningElement, wire } from 'lwc';
+import { getObjectInfo } from 'lightning/uiObjectInfoApi';
+import ACCOUNT from '@salesforce/schema/Account';
+import matchingEmployers from '@salesforce/apex/CareerHubApplicationUpdate.matchingEmployers';
+import JOB_APPLICATION from '@salesforce/schema/Job_Application__c';
 import queue from '@salesforce/apex/CareerHubApplicationUpdate.queue';
 import matches from '@salesforce/apex/CareerHubApplicationUpdate.matches';
+import canStartHandoff from '@salesforce/customPermission/Career_Hub_Start_Update_Handoff';
+import startHandoff from '@salesforce/apex/CareerHubUpdateHandoff.startHandoff';
+import handoffStatus from '@salesforce/apex/CareerHubUpdateHandoff.handoffStatus';
 import approve from '@salesforce/apex/CareerHubApplicationUpdate.approve';
 
 export default class CareerHubUpdateReview extends LightningElement {
+    @wire(getObjectInfo, { objectApiName: JOB_APPLICATION })
+    applicationInfo;
+
+    @wire(getObjectInfo, { objectApiName: ACCOUNT })
+    accountInfo;
+
+    employerId;
+    employerMatchCount;
+    creatingEmployer = false;
+    creatingApplication = false;
+    savingApplication = false;
     rows = [];
     candidates = [];
     item;
@@ -12,6 +30,77 @@ export default class CareerHubUpdateReview extends LightningElement {
     busy = false;
     error;
     notice;
+    handoffMessage;
+    handoffPending = false;
+    handoffTimer;
+    monitorGeneration = 0;
+    cloudHistoryUrl = 'https://console.cloud.google.com/run/jobs?project=career-hub-512720';
+
+    get canStartHandoff() {
+        return canStartHandoff === true;
+    }
+
+    get handoffDisabled() {
+        return this.handoffPending || this.busy;
+    }
+
+    disconnectedCallback() {
+        this.monitorGeneration++;
+        clearTimeout(this.handoffTimer);
+        this.handoffPending = false;
+    }
+
+    async runHandoff() {
+        if (!this.canStartHandoff || this.handoffDisabled) return;
+        const generation = ++this.monitorGeneration;
+        this.handoffPending = true;
+        this.handoffMessage = 'Starting the staging job…';
+        try {
+            const operation = await startHandoff();
+            if (generation !== this.monitorGeneration) return;
+            this.handoffMessage = 'Run started. Waiting for Cloud Run…';
+            this.monitor(operation, generation, 0);
+        } catch (error) {
+            if (generation !== this.monitorGeneration) return;
+            this.handoffPending = false;
+            this.handoffMessage = error?.body?.message || 'Could not confirm the run. Check Cloud Run before retrying.';
+        }
+    }
+
+    monitor(operation, generation, attempt) {
+        this.handoffTimer = setTimeout(async () => {
+            if (generation !== this.monitorGeneration) return;
+            try {
+                const status = await handoffStatus({ operation });
+                if (generation !== this.monitorGeneration) return;
+                if (status === 'Running' && attempt < 17) {
+                    this.monitor(operation, generation, attempt + 1);
+                    return;
+                }
+                if (status === 'Completed') {
+                    this.handoffMessage = 'Run completed. Open Cloud Run history for staging counts.';
+                    if (!this.busy && !this.item) await this.refresh();
+                } else {
+                    this.handoffMessage = status === 'Failed'
+                        ? 'Cloud Run reported a failure. Check execution history before retrying.'
+                        : 'The run is still in progress. Check Cloud Run history for the result.';
+                }
+            } catch {
+                if (generation !== this.monitorGeneration) return;
+                this.handoffMessage = 'Run started, but Salesforce could not check its status. Check Cloud Run history before retrying.';
+            }
+            if (generation === this.monitorGeneration) this.handoffPending = false;
+        }, 10000);
+    }
+
+    renderedCallback() {
+        if (!this.focusReviewPreview) return;
+        const section = this.template.querySelector('[data-review-preview]');
+        if (!section) return;
+        this.focusReviewPreview = false;
+        section.focus();
+        section.scrollIntoView({ block: 'nearest' });
+    }
 
     connectedCallback() {
         this.refresh();
@@ -37,6 +126,14 @@ export default class CareerHubUpdateReview extends LightningElement {
         return !this.candidates.length;
     }
 
+    get reviewControlsDisabled() {
+        return this.busy || this.savingApplication;
+    }
+
+    get canCreateApplication() {
+        return this.applicationInfo.data?.createable === true && !this.creatingApplication;
+    }
+
     get targetId() {
         return this.target?.Id;
     }
@@ -56,6 +153,7 @@ export default class CareerHubUpdateReview extends LightningElement {
     async refresh() {
         this.busy = true;
         this.error = undefined;
+        this.creatingApplication = false;
         this.item = undefined;
         this.target = undefined;
         try {
@@ -83,11 +181,13 @@ export default class CareerHubUpdateReview extends LightningElement {
         this.error = undefined;
         this.notice = undefined;
         this.target = undefined;
+        this.creatingApplication = false;
         this.item = undefined;
         const id = event.currentTarget.dataset.id;
         try {
             this.candidates = await matches({ updateId: id });
             this.item = this.rows.find(row => row.Id === id);
+            this.focusReviewPreview = Boolean(this.item);
         } catch (error) {
             this.handleError(error);
         } finally {
@@ -95,8 +195,97 @@ export default class CareerHubUpdateReview extends LightningElement {
         }
     }
 
+    get canCreateEmployer() {
+        return Boolean(this.employerName) && this.employerMatchCount === 0 &&
+            this.accountInfo.data?.createable === true && !this.creatingEmployer;
+    }
+
+    get employerName() {
+        return this.item?.Employer_Name__c?.trim();
+    }
+
+    get multipleEmployers() {
+        return this.employerMatchCount > 1;
+    }
+
+    async openCreateApplication() {
+        this.notice = undefined;
+        this.error = undefined;
+        this.employerId = undefined;
+        this.employerMatchCount = undefined;
+        this.creatingEmployer = false;
+        this.busy = true;
+        try {
+            const employers = await matchingEmployers({ updateId: this.item.Id });
+            this.employerMatchCount = employers.length;
+            if (employers.length === 1) this.employerId = employers[0].Id;
+        } catch (error) {
+            this.handleError(error);
+        } finally {
+            this.creatingApplication = true;
+            this.busy = false;
+        }
+    }
+
+    cancelCreateApplication() {
+        this.creatingApplication = false;
+        this.creatingEmployer = false;
+    }
+
+    openCreateEmployer() {
+        this.creatingEmployer = true;
+    }
+
+    cancelCreateEmployer() {
+        this.creatingEmployer = false;
+    }
+
+    employerCreated(event) {
+        this.employerId = event.detail.id;
+        this.employerMatchCount = 1;
+        this.creatingEmployer = false;
+        this.savingApplication = false;
+        this.notice = 'Employer Account created and selected. Save the application to continue.';
+    }
+
+    beginApplicationSave(event) {
+        if (this.savingApplication) {
+            event.preventDefault();
+            return;
+        }
+        this.savingApplication = true;
+    }
+
+    endApplicationSave() {
+        this.savingApplication = false;
+    }
+
+    async applicationCreated(event) {
+        const createdId = event.detail.id;
+        this.creatingApplication = false;
+        this.savingApplication = false;
+        this.busy = true;
+        this.notice = 'Application created. The staged update is still pending.';
+        try {
+            this.candidates = await matches({ updateId: this.item.Id });
+            this.selectTarget(createdId);
+            if (!this.target) {
+                this.notice += ' Check that the saved employer matches the update before approving.';
+            }
+        } catch (error) {
+            this.handleError(error);
+            this.notice += ' Reopen the review to reload matching applications.';
+        } finally {
+            this.busy = false;
+        }
+    }
+
     select(event) {
-        const row = this.candidates.find(candidate => candidate.Id === event.detail.value);
+        this.selectTarget(event.detail.value);
+    }
+
+    selectTarget(id) {
+        const row = this.candidates.find(candidate => candidate.Id === id);
         this.target = row && { ...row, recordUrl: `/lightning/r/Job_Application__c/${row.Id}/view` };
     }
 
