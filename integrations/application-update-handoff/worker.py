@@ -172,7 +172,12 @@ def main():
         endpoint, token = salesforce_endpoint()
         created, existing = stage(endpoint, token, rows)
         print(f"Staged: {created}. Already staged: {existing}.")
-    elif not args.apply:
+    if args.apply:
+        if not rows:
+            created, existing = 0, 0
+        print(json.dumps({"event": "career_hub_staging_summary", "staged": created,
+                          "alreadyStaged": existing, "skipped": invalid, "duplicateRows": duplicates}))
+    else:
         print("Preview only. Salesforce was not contacted.")
     return int(bool(invalid))
 

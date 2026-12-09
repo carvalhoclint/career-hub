@@ -1,3 +1,4 @@
+import handoffCounts from '@salesforce/apex/CareerHubUpdateHandoff.handoffCounts';
 import { LightningElement, wire } from 'lwc';
 import { getObjectInfo } from 'lightning/uiObjectInfoApi';
 import ACCOUNT from '@salesforce/schema/Account';
@@ -84,20 +85,44 @@ export default class CareerHubUpdateReview extends LightningElement {
                     this.monitor(operation, generation, attempt + 1);
                     return;
                 }
-                if (status === 'Completed') {
-                    this.handoffMessage = 'Run completed. Open Cloud Run history for staging counts.';
-                    if (!this.busy && !this.item) await this.refresh();
-                } else {
-                    this.handoffMessage = status === 'Failed'
-                        ? 'Cloud Run reported a failure. Check execution history before retrying.'
-                        : 'The run is still in progress. Check Cloud Run history for the result.';
+                if (status === 'Completed' || status === 'Failed') {
+                    const outcome = status === 'Completed' ? 'Run succeeded.' : 'Run failed.';
+                    this.handoffMessage = `${outcome} Loading staging counts…`;
+                    if (status === 'Completed' && !this.busy && !this.item && !this.savingApplication) {
+                        await this.refresh();
+                    }
+                    this.readHandoffCounts(operation, generation, outcome, 0);
+                    return;
                 }
+                this.handoffMessage = 'The run is still in progress. Check Cloud Run history for the result.';
             } catch {
                 if (generation !== this.monitorGeneration) return;
                 this.handoffMessage = 'Run started, but Salesforce could not check its status. Check Cloud Run history before retrying.';
             }
             if (generation === this.monitorGeneration) this.handoffPending = false;
         }, 10000);
+    }
+
+    async readHandoffCounts(operation, generation, outcome, attempt) {
+        if (generation !== this.monitorGeneration) return;
+        const fallback = `${outcome} Open Cloud Run history for staging counts and details.`;
+        try {
+            const counts = await handoffCounts({ operation });
+            if (generation !== this.monitorGeneration) return;
+            if (!counts && attempt < 2) {
+                this.handoffTimer = setTimeout(
+                    () => this.readHandoffCounts(operation, generation, outcome, attempt + 1), 5000
+                );
+                return;
+            }
+            this.handoffMessage = counts
+                ? `${outcome} Staged: ${counts.staged}; already staged: ${counts.alreadyStaged}; skipped: ${counts.skipped}; duplicate sheet rows: ${counts.duplicateRows}.`
+                : fallback;
+        } catch {
+            if (generation !== this.monitorGeneration) return;
+            this.handoffMessage = fallback;
+        }
+        this.handoffPending = false;
     }
 
     renderedCallback() {

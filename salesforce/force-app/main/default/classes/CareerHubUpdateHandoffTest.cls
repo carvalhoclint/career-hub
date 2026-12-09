@@ -5,6 +5,7 @@ private class CareerHubUpdateHandoffTest {
     private class CloudMock extends CareerHubUpdateHandoff.Transport {
         private String statusBody = '{"done":true,"response":{}}';
         private Integer statusCode = 200;
+        private String logBody = '{"entries":[{"jsonPayload":{"staged":0,"alreadyStaged":2,"skipped":1,"duplicateRows":0,"private":"ignore"}}]}';
 
         private Integer calls = 0;
 
@@ -12,7 +13,14 @@ private class CareerHubUpdateHandoffTest {
             calls++;
             HttpResponse response = new HttpResponse();
             response.setStatusCode(statusCode);
-            if (request.getMethod() == 'POST') {
+            if (request.getEndpoint() == 'callout:Career_Hub_Cloud_Logging/v2/entries:list') {
+                System.assertEquals('POST', request.getMethod());
+                Map<String, Object> body = (Map<String, Object>) JSON.deserializeUntyped(request.getBody());
+                String filter = (String) body.get('filter');
+                System.assert(filter.contains('labels."run.googleapis.com/execution_name"="career-hub-update-handoff-123"'));
+                System.assert(filter.contains('jsonPayload.event="career_hub_staging_summary"'));
+                response.setBody(logBody);
+            } else if (request.getMethod() == 'POST') {
                 System.assertEquals('callout:Career_Hub_Cloud_Run/v2/projects/career-hub-512720/locations/us-central1/jobs/career-hub-update-handoff:run', request.getEndpoint());
                 System.assertEquals('{}', request.getBody());
                 response.setBody(JSON.serialize(new Map<String, Object>{ 'name' => OPERATION }));
@@ -34,6 +42,31 @@ private class CareerHubUpdateHandoffTest {
             Username = 'handoff-' + EncodingUtil.convertToHex(Crypto.generateAesKey(128)) + '@example.com');
         insert as system operator;
         insert as system new PermissionSetAssignment(AssigneeId = operator.Id, PermissionSetId = access.Id);
+    }
+
+    @IsTest
+    static void readsOnlyCountsForTheMatchingExecution() {
+        User operator = [SELECT Id FROM User WHERE Alias = 'chuop' AND LastName = 'Handoff Test'
+            AND Username LIKE 'handoff-%@example.com' WITH SYSTEM_MODE LIMIT 1];
+        System.runAs(operator) {
+            CloudMock mock = new CloudMock();
+            CareerHubUpdateHandoff.transport = mock;
+            mock.statusBody = '{"done":true,"response":{"name":'
+                + '"projects/career-hub-512720/locations/us-central1/jobs/other/executions/other-123"}}';
+            System.assertEquals(null, CareerHubUpdateHandoff.handoffCounts(OPERATION));
+            System.assertEquals(1, mock.calls, 'Never look up logs for a different job.');
+
+            mock.statusBody = '{"done":true,"response":{"name":'
+                + '"projects/career-hub-512720/locations/us-central1/jobs/career-hub-update-handoff/executions/career-hub-update-handoff-123"}}';
+            Map<String, Object> counts = CareerHubUpdateHandoff.handoffCounts(OPERATION);
+            System.assertEquals(4, counts.size(), 'Return only the counters.');
+            System.assertEquals(0, counts.get('staged'));
+            System.assertEquals(2, counts.get('alreadyStaged'));
+            System.assertEquals(1, counts.get('skipped'));
+
+            mock.logBody = '{}';
+            System.assertEquals(null, CareerHubUpdateHandoff.handoffCounts(OPERATION));
+        }
     }
 
     @IsTest
