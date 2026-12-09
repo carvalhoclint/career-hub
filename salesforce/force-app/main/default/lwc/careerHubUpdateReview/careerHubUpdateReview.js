@@ -1,4 +1,6 @@
-import { LightningElement } from 'lwc';
+import { LightningElement, wire } from 'lwc';
+import { getObjectInfo } from 'lightning/uiObjectInfoApi';
+import JOB_APPLICATION from '@salesforce/schema/Job_Application__c';
 import queue from '@salesforce/apex/CareerHubApplicationUpdate.queue';
 import matches from '@salesforce/apex/CareerHubApplicationUpdate.matches';
 import canStartHandoff from '@salesforce/customPermission/Career_Hub_Start_Update_Handoff';
@@ -7,6 +9,11 @@ import handoffStatus from '@salesforce/apex/CareerHubUpdateHandoff.handoffStatus
 import approve from '@salesforce/apex/CareerHubApplicationUpdate.approve';
 
 export default class CareerHubUpdateReview extends LightningElement {
+    @wire(getObjectInfo, { objectApiName: JOB_APPLICATION })
+    applicationInfo;
+
+    creatingApplication = false;
+    savingApplication = false;
     rows = [];
     candidates = [];
     item;
@@ -111,6 +118,14 @@ export default class CareerHubUpdateReview extends LightningElement {
         return !this.candidates.length;
     }
 
+    get reviewControlsDisabled() {
+        return this.busy || this.savingApplication;
+    }
+
+    get canCreateApplication() {
+        return this.applicationInfo.data?.createable === true && !this.creatingApplication;
+    }
+
     get targetId() {
         return this.target?.Id;
     }
@@ -130,6 +145,7 @@ export default class CareerHubUpdateReview extends LightningElement {
     async refresh() {
         this.busy = true;
         this.error = undefined;
+        this.creatingApplication = false;
         this.item = undefined;
         this.target = undefined;
         try {
@@ -157,6 +173,7 @@ export default class CareerHubUpdateReview extends LightningElement {
         this.error = undefined;
         this.notice = undefined;
         this.target = undefined;
+        this.creatingApplication = false;
         this.item = undefined;
         const id = event.currentTarget.dataset.id;
         try {
@@ -170,8 +187,53 @@ export default class CareerHubUpdateReview extends LightningElement {
         }
     }
 
+    openCreateApplication() {
+        this.notice = undefined;
+        this.creatingApplication = true;
+    }
+
+    cancelCreateApplication() {
+        this.creatingApplication = false;
+    }
+
+    beginApplicationSave(event) {
+        if (this.savingApplication) {
+            event.preventDefault();
+            return;
+        }
+        this.savingApplication = true;
+    }
+
+    endApplicationSave() {
+        this.savingApplication = false;
+    }
+
+    async applicationCreated(event) {
+        const createdId = event.detail.id;
+        this.creatingApplication = false;
+        this.savingApplication = false;
+        this.busy = true;
+        this.notice = 'Application created. The staged update is still pending.';
+        try {
+            this.candidates = await matches({ updateId: this.item.Id });
+            this.selectTarget(createdId);
+            if (!this.target) {
+                this.notice += ' Check that the saved employer matches the update before approving.';
+            }
+        } catch (error) {
+            this.handleError(error);
+            this.notice += ' Reopen the review to reload matching applications.';
+        } finally {
+            this.busy = false;
+        }
+    }
+
     select(event) {
-        const row = this.candidates.find(candidate => candidate.Id === event.detail.value);
+        this.selectTarget(event.detail.value);
+    }
+
+    selectTarget(id) {
+        const row = this.candidates.find(candidate => candidate.Id === id);
         this.target = row && { ...row, recordUrl: `/lightning/r/Job_Application__c/${row.Id}/view` };
     }
 
