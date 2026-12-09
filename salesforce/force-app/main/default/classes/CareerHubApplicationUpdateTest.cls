@@ -38,6 +38,19 @@ private class CareerHubApplicationUpdateTest {
     }
 
     @IsTest
+    static void findsEmployerEvenWithoutAnApplication() {
+        System.runAs(reviewer()) {
+            Application_Update__c item = stage('gmail:00000000000000a3', 'Rejected');
+            System.assertEquals(0, CareerHubApplicationUpdate.matchingEmployers(item.Id).size());
+
+            Account employer = new Account(Name = 'Synthetic Employer');
+            insert as system employer;
+            System.assertEquals(employer.Id, CareerHubApplicationUpdate.matchingEmployers(item.Id)[0].Id);
+            System.assertEquals(0, CareerHubApplicationUpdate.matches(item.Id).size());
+        }
+    }
+
+    @IsTest
     static void approvesOnlySelectedRequisitionAndIgnoresReplay() {
         System.runAs(reviewer()) {
             Account employer = new Account(Name = 'Synthetic Employer');

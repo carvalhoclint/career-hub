@@ -24,20 +24,38 @@
                         <p>No applications matched this employer. Check for an existing application before creating one.</p>
                         <lightning-button lwc:if={canCreateApplication} label="Create application"
                             onclick={openCreateApplication} disabled={reviewControlsDisabled}></lightning-button>
-                        <lightning-record-edit-form lwc:if={creatingApplication} object-api-name="Job_Application__c"
-                            onsubmit={beginApplicationSave} onsuccess={applicationCreated} onerror={endApplicationSave}>
-                            <lightning-messages></lightning-messages>
-                            <p>Select the Account for {item.Employer_Name__c}. Confirm the job title before saving.</p>
-                            <lightning-input-field field-name="Employer__c" required></lightning-input-field>
-                            <lightning-input-field field-name="Job_Title__c" value={item.Job_Title__c} required></lightning-input-field>
-                            <lightning-input-field field-name="Stage__c" value="Applied" required></lightning-input-field>
-                            <lightning-input-field field-name="Applied_Date__c"></lightning-input-field>
-                            <lightning-input-field field-name="Posting_URL__c"></lightning-input-field>
-                            <lightning-button type="submit" label="Save application" variant="brand"
-                                disabled={reviewControlsDisabled}></lightning-button>
-                            <lightning-button label="Cancel" class="slds-var-m-left_small"
-                                onclick={cancelCreateApplication} disabled={reviewControlsDisabled}></lightning-button>
-                        </lightning-record-edit-form>
+                        <template lwc:if={creatingApplication}>
+                            <p lwc:if={multipleEmployers}>More than one Account has this name. Choose the correct one.</p>
+                            <template lwc:if={creatingEmployer}>
+                                <lightning-record-edit-form object-api-name="Account" onsubmit={beginApplicationSave}
+                                    onsuccess={employerCreated} onerror={endApplicationSave}>
+                                    <lightning-messages></lightning-messages>
+                                    <lightning-input-field field-name="Name" value={employerName} required></lightning-input-field>
+                                    <lightning-button type="submit" label="Save employer account" variant="brand"
+                                        disabled={reviewControlsDisabled}></lightning-button>
+                                    <lightning-button label="Back" class="slds-var-m-left_small"
+                                        onclick={cancelCreateEmployer} disabled={reviewControlsDisabled}></lightning-button>
+                                </lightning-record-edit-form>
+                            </template>
+                            <template lwc:else>
+                                <lightning-button lwc:if={canCreateEmployer} label="Create employer account"
+                                    onclick={openCreateEmployer} disabled={reviewControlsDisabled}></lightning-button>
+                                <lightning-record-edit-form object-api-name="Job_Application__c"
+                                    onsubmit={beginApplicationSave} onsuccess={applicationCreated} onerror={endApplicationSave}>
+                                    <lightning-messages></lightning-messages>
+                                    <p>Select the Account for {item.Employer_Name__c}. Confirm the job title before saving.</p>
+                                    <lightning-input-field field-name="Employer__c" value={employerId} required></lightning-input-field>
+                                    <lightning-input-field field-name="Job_Title__c" value={item.Job_Title__c} required></lightning-input-field>
+                                    <lightning-input-field field-name="Stage__c" value="Applied" required></lightning-input-field>
+                                    <lightning-input-field field-name="Applied_Date__c"></lightning-input-field>
+                                    <lightning-input-field field-name="Posting_URL__c"></lightning-input-field>
+                                    <lightning-button type="submit" label="Save application" variant="brand"
+                                        disabled={reviewControlsDisabled}></lightning-button>
+                                    <lightning-button label="Cancel" class="slds-var-m-left_small"
+                                        onclick={cancelCreateApplication} disabled={reviewControlsDisabled}></lightning-button>
+                                </lightning-record-edit-form>
+                            </template>
+                        </template>
                     </template>
                     <template lwc:else>
                         <lightning-combobox label="Choose the matching application" placeholder="Select an application"

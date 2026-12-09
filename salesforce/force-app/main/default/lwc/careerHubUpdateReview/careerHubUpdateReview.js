@@ -1,5 +1,7 @@
 import { LightningElement, wire } from 'lwc';
 import { getObjectInfo } from 'lightning/uiObjectInfoApi';
+import ACCOUNT from '@salesforce/schema/Account';
+import matchingEmployers from '@salesforce/apex/CareerHubApplicationUpdate.matchingEmployers';
 import JOB_APPLICATION from '@salesforce/schema/Job_Application__c';
 import queue from '@salesforce/apex/CareerHubApplicationUpdate.queue';
 import matches from '@salesforce/apex/CareerHubApplicationUpdate.matches';
@@ -12,6 +14,12 @@ export default class CareerHubUpdateReview extends LightningElement {
     @wire(getObjectInfo, { objectApiName: JOB_APPLICATION })
     applicationInfo;
 
+    @wire(getObjectInfo, { objectApiName: ACCOUNT })
+    accountInfo;
+
+    employerId;
+    employerMatchCount;
+    creatingEmployer = false;
     creatingApplication = false;
     savingApplication = false;
     rows = [];
@@ -187,13 +195,57 @@ export default class CareerHubUpdateReview extends LightningElement {
         }
     }
 
-    openCreateApplication() {
+    get canCreateEmployer() {
+        return Boolean(this.employerName) && this.employerMatchCount === 0 &&
+            this.accountInfo.data?.createable === true && !this.creatingEmployer;
+    }
+
+    get employerName() {
+        return this.item?.Employer_Name__c?.trim();
+    }
+
+    get multipleEmployers() {
+        return this.employerMatchCount > 1;
+    }
+
+    async openCreateApplication() {
         this.notice = undefined;
-        this.creatingApplication = true;
+        this.error = undefined;
+        this.employerId = undefined;
+        this.employerMatchCount = undefined;
+        this.creatingEmployer = false;
+        this.busy = true;
+        try {
+            const employers = await matchingEmployers({ updateId: this.item.Id });
+            this.employerMatchCount = employers.length;
+            if (employers.length === 1) this.employerId = employers[0].Id;
+        } catch (error) {
+            this.handleError(error);
+        } finally {
+            this.creatingApplication = true;
+            this.busy = false;
+        }
     }
 
     cancelCreateApplication() {
         this.creatingApplication = false;
+        this.creatingEmployer = false;
+    }
+
+    openCreateEmployer() {
+        this.creatingEmployer = true;
+    }
+
+    cancelCreateEmployer() {
+        this.creatingEmployer = false;
+    }
+
+    employerCreated(event) {
+        this.employerId = event.detail.id;
+        this.employerMatchCount = 1;
+        this.creatingEmployer = false;
+        this.savingApplication = false;
+        this.notice = 'Employer Account created and selected. Save the application to continue.';
     }
 
     beginApplicationSave(event) {
