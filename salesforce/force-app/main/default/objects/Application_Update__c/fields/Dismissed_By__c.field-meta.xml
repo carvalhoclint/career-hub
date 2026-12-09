@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Dismissed_By__c</fullName>
+    <label>Dismissed By</label>
+    <deleteConstraint>SetNull</deleteConstraint><referenceTo>User</referenceTo><relationshipLabel>Dismissed Application Updates</relationshipLabel><relationshipName>Dismissed_Application_Updates</relationshipName><type>Lookup</type>
+</CustomField>
