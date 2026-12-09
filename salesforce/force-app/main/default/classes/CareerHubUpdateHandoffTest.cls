@@ -2,19 +2,22 @@
 private class CareerHubUpdateHandoffTest {
     private static final String OPERATION = 'projects/career-hub-512720/locations/us-central1/operations/test-123';
 
-    private class CloudMock implements HttpCalloutMock {
+    private class CloudMock extends CareerHubUpdateHandoff.Transport {
         private String statusBody = '{"done":true,"response":{}}';
         private Integer statusCode = 200;
 
-        public HttpResponse respond(HttpRequest request) {
+        private Integer calls = 0;
+
+        public override HttpResponse send(HttpRequest request) {
+            calls++;
             HttpResponse response = new HttpResponse();
             response.setStatusCode(statusCode);
             if (request.getMethod() == 'POST') {
-                System.assertEquals('https://cloud-run.example/v2/projects/career-hub-512720/locations/us-central1/jobs/career-hub-update-handoff:run', request.getEndpoint());
+                System.assertEquals('callout:Career_Hub_Cloud_Run/v2/projects/career-hub-512720/locations/us-central1/jobs/career-hub-update-handoff:run', request.getEndpoint());
                 System.assertEquals('{}', request.getBody());
                 response.setBody(JSON.serialize(new Map<String, Object>{ 'name' => OPERATION }));
             } else {
-                System.assertEquals('https://cloud-run.example/v2/' + OPERATION, request.getEndpoint());
+                System.assertEquals('callout:Career_Hub_Cloud_Run/v2/' + OPERATION, request.getEndpoint());
                 response.setBody(statusBody);
             }
             return response;
@@ -38,9 +41,8 @@ private class CareerHubUpdateHandoffTest {
         User operator = [SELECT Id FROM User WHERE Alias = 'chuop' AND LastName = 'Handoff Test'
             AND Username LIKE 'handoff-%@example.com' WITH SYSTEM_MODE LIMIT 1];
         System.runAs(operator) {
-            CareerHubUpdateHandoff.cloudEndpoint = 'https://cloud-run.example/v2/';
             CloudMock mock = new CloudMock();
-            Test.setMock(HttpCalloutMock.class, mock);
+            CareerHubUpdateHandoff.transport = mock;
             String id = CareerHubUpdateHandoff.startHandoff();
             System.assertEquals(OPERATION, id);
             System.assertEquals('Completed', CareerHubUpdateHandoff.handoffStatus(id));
@@ -48,7 +50,7 @@ private class CareerHubUpdateHandoffTest {
                 CareerHubUpdateHandoff.handoffStatus(OPERATION + '/../other');
                 System.assert(false, 'Unexpected operation paths must be rejected.');
             } catch (AuraHandledException expected) {
-                System.assertEquals(2, Limits.getCallouts());
+                System.assertEquals(2, mock.calls);
             }
             mock.statusBody = '{}';
             System.assertEquals('Running', CareerHubUpdateHandoff.handoffStatus(id));
@@ -59,7 +61,7 @@ private class CareerHubUpdateHandoffTest {
                 CareerHubUpdateHandoff.handoffStatus(id);
                 System.assert(false, 'Access failures must not look like success.');
             } catch (AuraHandledException expected) {
-                System.assertEquals(5, Limits.getCallouts());
+                System.assertEquals(5, mock.calls);
             }
         }
     }
