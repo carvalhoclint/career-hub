@@ -17,7 +17,7 @@
             <template lwc:if={notice}><p role="status">{notice}</p></template>
             <template lwc:if={empty}><p>No updates in this view.</p></template>
             <template lwc:if={showReview}>
-                <section aria-label="Approval preview" class="slds-box slds-var-m-top_medium">
+                <section data-review-preview tabindex="-1" aria-label="Approval preview" class="slds-box slds-var-m-top_medium">
                     <h2 class="slds-text-heading_small">{item.Name}: {item.Employer_Name__c} — {item.Job_Title__c}</h2>
                     <p>Suggested note: {item.Suggested_Note__c}</p>
                     <p lwc:if={noMatches}>No applications matched this employer. Verify the employer name and record access before approving.</p>
