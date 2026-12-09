@@ -78,6 +78,15 @@ export default class CareerHubUpdateReview extends LightningElement {
         }, 10000);
     }
 
+    renderedCallback() {
+        if (!this.focusReviewPreview) return;
+        const section = this.template.querySelector('[data-review-preview]');
+        if (!section) return;
+        this.focusReviewPreview = false;
+        section.focus();
+        section.scrollIntoView({ block: 'nearest' });
+    }
+
     connectedCallback() {
         this.refresh();
     }
@@ -153,6 +162,7 @@ export default class CareerHubUpdateReview extends LightningElement {
         try {
             this.candidates = await matches({ updateId: id });
             this.item = this.rows.find(row => row.Id === id);
+            this.focusReviewPreview = Boolean(this.item);
         } catch (error) {
             this.handleError(error);
         } finally {
