@@ -1,0 +1,72 @@
+@IsTest
+private class CareerHubApplicationUpdateTest {
+    private static Job_Application__c application(Id employer, String key) {
+        Job_Application__c row = new Job_Application__c(
+            Employer__c = employer, Job_Title__c = 'CRM Consultant', Stage__c = 'Applied',
+            Applied_Date__c = Date.today().addDays(-4), Source_Job_Key__c = key
+        );
+        insert row;
+        return row;
+    }
+
+    private static Application_Update__c stage(String key, String stageName) {
+        Application_Update__c row = new Application_Update__c(
+            Employer_Name__c = 'Synthetic Employer', Job_Title__c = 'CRM Consultant',
+            Source_Record_Key__c = key, Email_Date__c = Date.today().addDays(-1),
+            Suggested_Stage__c = stageName, Suggested_Note__c = 'The hiring team gave no specific reason.'
+        );
+        insert row;
+        return row;
+    }
+
+    @IsTest
+    static void approvesOnlySelectedRequisitionAndIgnoresReplay() {
+        Account employer = new Account(Name = 'Synthetic Employer');
+        insert employer;
+        Job_Application__c first = application(employer.Id, 'test:update-first');
+        Job_Application__c second = application(employer.Id, 'test:update-second');
+        Application_Update__c item = stage('gmail:00000000000000a1', 'Rejected');
+        Application_Update__c preview = CareerHubApplicationUpdate.queue(false)[0];
+        Map<Id, Job_Application__c> candidates =
+            new Map<Id, Job_Application__c>(CareerHubApplicationUpdate.matches(item.Id));
+        System.assertEquals(2, candidates.size());
+        Datetime stamp = candidates.get(second.Id).SystemModstamp;
+
+        System.assertEquals('Update approved.',
+            CareerHubApplicationUpdate.approve(item.Id, second.Id, stamp, preview.SystemModstamp));
+        System.assertEquals('Already approved.',
+            CareerHubApplicationUpdate.approve(item.Id, second.Id, stamp, preview.SystemModstamp));
+        System.assertEquals('Applied', [SELECT Stage__c FROM Job_Application__c WHERE Id = :first.Id].Stage__c);
+        System.assertEquals('Rejected', [SELECT Stage__c FROM Job_Application__c WHERE Id = :second.Id].Stage__c);
+        Application_Update__c audit = CareerHubApplicationUpdate.queue(true)[0];
+        System.assertEquals(second.Id, audit.Job_Application__c);
+        System.assertEquals('Applied', audit.Previous_Stage__c);
+        System.assertEquals('Rejected', audit.Applied_Stage__c);
+        System.assertEquals(UserInfo.getUserId(), audit.Approved_By__c);
+        System.assertEquals(item.Suggested_Note__c, audit.Suggested_Note__c);
+        System.assertEquals(0, CareerHubApplicationUpdate.queue(false).size());
+        item.Id = null;
+        Database.SaveResult duplicate = Database.insert(item, false);
+        System.assertEquals(false, duplicate.isSuccess());
+        System.assertEquals(StatusCode.DUPLICATE_VALUE, duplicate.getErrors()[0].getStatusCode());
+    }
+
+    @IsTest
+    static void rejectsMissingOrStalePreviewWithoutSavingAndSupportsNoteOnly() {
+        Account employer = new Account(Name = 'Synthetic Employer');
+        insert employer;
+        Job_Application__c target = application(employer.Id, 'test:update-note');
+        Application_Update__c item = stage('gmail:00000000000000a2', null);
+        Datetime stamp = CareerHubApplicationUpdate.matches(item.Id)[0].SystemModstamp;
+        Datetime updateStamp = CareerHubApplicationUpdate.queue(false)[0].SystemModstamp;
+        try {
+            CareerHubApplicationUpdate.approve(item.Id, target.Id, stamp.addSeconds(-1), updateStamp);
+            System.assert(false, 'Approval requires a current preview.');
+        } catch (AuraHandledException expected) {
+            System.assertEquals(1, CareerHubApplicationUpdate.queue(false).size());
+        }
+        CareerHubApplicationUpdate.approve(item.Id, target.Id, stamp, updateStamp);
+        System.assertEquals('Applied', [SELECT Stage__c FROM Job_Application__c WHERE Id = :target.Id].Stage__c);
+        System.assertEquals('Applied', CareerHubApplicationUpdate.queue(true)[0].Applied_Stage__c);
+    }
+}

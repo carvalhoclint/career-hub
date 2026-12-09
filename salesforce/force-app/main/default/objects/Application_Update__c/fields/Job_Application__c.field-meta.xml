@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Job_Application__c</fullName>
+    <label>Job Application</label>
+    <deleteConstraint>Restrict</deleteConstraint><referenceTo>Job_Application__c</referenceTo><relationshipLabel>Application Updates</relationshipLabel><relationshipName>Application_Updates</relationshipName>
+    <type>Lookup</type>
+</CustomField>
