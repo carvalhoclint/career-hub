@@ -4,6 +4,12 @@
             <lightning-input type="toggle" label="Show approved history" checked={completed}
                 onchange={toggle} disabled={busy}></lightning-input>
             <lightning-button label="Refresh" onclick={refresh} disabled={busy}></lightning-button>
+            <template lwc:if={canStartHandoff}>
+                <lightning-button class="slds-var-m-left_small" label="Stage updates now"
+                    onclick={runHandoff} disabled={handoffDisabled}></lightning-button>
+                <p lwc:if={handoffMessage} role="status">{handoffMessage}</p>
+                <a href={cloudHistoryUrl} target="_blank" rel="noopener noreferrer">Cloud Run history</a>
+            </template>
             <template lwc:if={busy}>
                 <lightning-spinner size="small" alternative-text="Loading updates"></lightning-spinner>
             </template>

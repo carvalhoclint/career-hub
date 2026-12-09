@@ -1,6 +1,9 @@
 import { LightningElement } from 'lwc';
 import queue from '@salesforce/apex/CareerHubApplicationUpdate.queue';
 import matches from '@salesforce/apex/CareerHubApplicationUpdate.matches';
+import canStartHandoff from '@salesforce/customPermission/Career_Hub_Start_Update_Handoff';
+import startHandoff from '@salesforce/apex/CareerHubUpdateHandoff.startHandoff';
+import handoffStatus from '@salesforce/apex/CareerHubUpdateHandoff.handoffStatus';
 import approve from '@salesforce/apex/CareerHubApplicationUpdate.approve';
 
 export default class CareerHubUpdateReview extends LightningElement {
@@ -12,6 +15,68 @@ export default class CareerHubUpdateReview extends LightningElement {
     busy = false;
     error;
     notice;
+    handoffMessage;
+    handoffPending = false;
+    handoffTimer;
+    monitorGeneration = 0;
+    cloudHistoryUrl = 'https://console.cloud.google.com/run/detail/us-central1/career-hub-update-handoff/executions?project=career-hub-512720';
+
+    get canStartHandoff() {
+        return canStartHandoff === true;
+    }
+
+    get handoffDisabled() {
+        return this.handoffPending || this.busy;
+    }
+
+    disconnectedCallback() {
+        this.monitorGeneration++;
+        clearTimeout(this.handoffTimer);
+        this.handoffPending = false;
+    }
+
+    async runHandoff() {
+        if (!this.canStartHandoff || this.handoffDisabled) return;
+        const generation = ++this.monitorGeneration;
+        this.handoffPending = true;
+        this.handoffMessage = 'Starting the staging job…';
+        try {
+            const operation = await startHandoff();
+            if (generation !== this.monitorGeneration) return;
+            this.handoffMessage = 'Run started. Waiting for Cloud Run…';
+            this.monitor(operation, generation, 0);
+        } catch (error) {
+            if (generation !== this.monitorGeneration) return;
+            this.handoffPending = false;
+            this.handoffMessage = error?.body?.message || 'Could not confirm the run. Check Cloud Run before retrying.';
+        }
+    }
+
+    monitor(operation, generation, attempt) {
+        this.handoffTimer = setTimeout(async () => {
+            if (generation !== this.monitorGeneration) return;
+            try {
+                const status = await handoffStatus({ operation });
+                if (generation !== this.monitorGeneration) return;
+                if (status === 'Running' && attempt < 17) {
+                    this.monitor(operation, generation, attempt + 1);
+                    return;
+                }
+                if (status === 'Completed') {
+                    this.handoffMessage = 'Run completed. Open Cloud Run history for staging counts.';
+                    if (!this.busy && !this.item) await this.refresh();
+                } else {
+                    this.handoffMessage = status === 'Failed'
+                        ? 'Cloud Run reported a failure. Check execution history before retrying.'
+                        : 'The run is still in progress. Check Cloud Run history for the result.';
+                }
+            } catch {
+                if (generation !== this.monitorGeneration) return;
+                this.handoffMessage = 'Run started, but Salesforce could not check its status. Check Cloud Run history before retrying.';
+            }
+            if (generation === this.monitorGeneration) this.handoffPending = false;
+        }, 10000);
+    }
 
     connectedCallback() {
         this.refresh();
