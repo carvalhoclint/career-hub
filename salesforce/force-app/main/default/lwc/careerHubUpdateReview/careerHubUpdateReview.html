@@ -3,6 +3,8 @@
         <div class="slds-var-p-around_medium">
             <lightning-input type="toggle" label="Show approved history" checked={completed}
                 onchange={toggle} disabled={reviewControlsDisabled}></lightning-input>
+            <lightning-input type="toggle" label="Show dismissed history" checked={showDismissed}
+                onchange={toggleDismissed} disabled={reviewControlsDisabled}></lightning-input>
             <lightning-button label="Refresh" onclick={refresh} disabled={reviewControlsDisabled}></lightning-button>
             <template lwc:if={canStartHandoff}>
                 <lightning-button class="slds-var-m-left_small" label="Stage updates now"
@@ -18,10 +20,20 @@
             <template lwc:if={empty}><p>No updates in this view.</p></template>
             <template lwc:if={showReview}>
                 <section data-review-preview tabindex="-1" aria-label="Approval preview" class="slds-box slds-var-m-top_medium">
-                    <h2 class="slds-text-heading_small">{item.Name}: {item.Employer_Name__c} — {item.Job_Title__c}</h2>
+                    <h2 class="slds-text-heading_small">{item.Name}: {item.employerDisplay} — {item.Job_Title__c}</h2>
                     <p>Suggested note: {item.Suggested_Note__c}</p>
                     <template lwc:if={noMatches}>
-                        <p>No applications matched this employer. Check for an existing application before creating one.</p>
+                        <template lwc:if={employerName}>
+                            <p>No applications matched this employer. Check for an existing application before creating one.</p>
+                        </template>
+                        <template lwc:else>
+                            <p>The source did not identify the hiring employer. Verify it before selecting an Account.</p>
+                            <lightning-record-picker label="Verified hiring employer" object-api-name="Account"
+                                value={resolutionAccount} onchange={selectResolutionAccount}
+                                disabled={reviewControlsDisabled}></lightning-record-picker>
+                            <lightning-button label="Resolve employer" onclick={saveEmployerResolution}
+                                disabled={resolveDisabled}></lightning-button>
+                        </template>
                         <lightning-button lwc:if={canCreateApplication} label="Create application"
                             onclick={openCreateApplication} disabled={reviewControlsDisabled}></lightning-button>
                         <template lwc:if={creatingApplication}>
@@ -43,7 +55,7 @@
                                 <lightning-record-edit-form object-api-name="Job_Application__c"
                                     onsubmit={beginApplicationSave} onsuccess={applicationCreated} onerror={endApplicationSave}>
                                     <lightning-messages></lightning-messages>
-                                    <p>Select the Account for {item.Employer_Name__c}. Confirm the job title before saving.</p>
+                                    <p>Select the Account for {item.employerDisplay}. Confirm the job title before saving.</p>
                                     <lightning-input-field field-name="Employer__c" value={employerId} required></lightning-input-field>
                                     <lightning-input-field field-name="Job_Title__c" value={item.Job_Title__c} required></lightning-input-field>
                                     <lightning-input-field field-name="Stage__c" value="Applied" required></lightning-input-field>
@@ -70,16 +82,34 @@
                         <lightning-button label="Approve update" variant="brand" onclick={confirm}
                             disabled={approvalDisabled}></lightning-button>
                     </template>
+                    <div class="slds-var-m-top_small">
+                        <template lwc:if={dismissing}>
+                            <lightning-textarea label="Dismissal reason" value={dismissalReason} maxlength="255" required
+                                onchange={changeDismissalReason} disabled={reviewControlsDisabled}></lightning-textarea>
+                            <lightning-button label="Confirm dismissal" onclick={confirmDismissal}
+                                disabled={dismissDisabled}></lightning-button>
+                            <lightning-button label="Cancel dismissal" onclick={cancelDismissal}
+                                disabled={reviewControlsDisabled}></lightning-button>
+                        </template>
+                        <lightning-button lwc:else label="Dismiss update" onclick={openDismissal}
+                            disabled={reviewControlsDisabled}></lightning-button>
+                    </div>
                 </section>
             </template>
             <ul class="slds-has-dividers_bottom-space">
                 <template for:each={rows} for:item="row">
                     <li key={row.Id} class="slds-item slds-var-p-vertical_small">
-                        <strong>{row.Employer_Name__c} — {row.Job_Title__c}</strong>
+                        <strong>{row.employerDisplay} — {row.Job_Title__c}</strong>
                         <p>{row.Update_Type__c} · {row.Email_Date__c} (Toronto)</p>
                         <p lwc:if={row.Interview_Timing__c}>Interview (Toronto): {row.Interview_Timing__c}</p>
                         <a lwc:if={row.source} href={row.source} target="_blank" rel="noopener noreferrer">Source email</a>
-                        <template lwc:if={completed}>
+                        <template lwc:if={showDismissed}>
+                            <p>Dismissed by {row.dismissedBy} · {row.Dismissal_Reason__c}</p>
+                            <lightning-formatted-date-time value={row.Dismissed_At__c} year="numeric"
+                                month="short" day="2-digit" hour="2-digit" minute="2-digit"
+                                time-zone="America/Toronto"></lightning-formatted-date-time>
+                        </template>
+                        <template lwc:elseif={completed}>
                             <p><a href={row.recordUrl}>Matched application</a> · {row.Previous_Stage__c} → {row.Applied_Stage__c}</p>
                             <p>{row.Suggested_Note__c}</p>
                             <lightning-formatted-date-time value={row.Approved_At__c} year="numeric"

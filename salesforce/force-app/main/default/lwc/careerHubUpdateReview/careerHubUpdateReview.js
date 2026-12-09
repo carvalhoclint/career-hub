@@ -8,6 +8,9 @@ import matches from '@salesforce/apex/CareerHubApplicationUpdate.matches';
 import canStartHandoff from '@salesforce/customPermission/Career_Hub_Start_Update_Handoff';
 import startHandoff from '@salesforce/apex/CareerHubUpdateHandoff.startHandoff';
 import handoffStatus from '@salesforce/apex/CareerHubUpdateHandoff.handoffStatus';
+import dismissedHistory from '@salesforce/apex/CareerHubApplicationUpdate.dismissedHistory';
+import dismiss from '@salesforce/apex/CareerHubApplicationUpdate.dismiss';
+import resolveEmployer from '@salesforce/apex/CareerHubApplicationUpdate.resolveEmployer';
 import approve from '@salesforce/apex/CareerHubApplicationUpdate.approve';
 
 export default class CareerHubUpdateReview extends LightningElement {
@@ -27,6 +30,10 @@ export default class CareerHubUpdateReview extends LightningElement {
     item;
     target;
     completed = false;
+    showDismissed = false;
+    resolutionAccount;
+    dismissalReason;
+    dismissing = false;
     busy = false;
     error;
     notice;
@@ -111,7 +118,7 @@ export default class CareerHubUpdateReview extends LightningElement {
     }
 
     get showReview() {
-        return !this.completed && this.item;
+        return !this.completed && !this.showDismissed && this.item;
     }
 
     get options() {
@@ -131,7 +138,7 @@ export default class CareerHubUpdateReview extends LightningElement {
     }
 
     get canCreateApplication() {
-        return this.applicationInfo.data?.createable === true && !this.creatingApplication;
+        return Boolean(this.employerName) && this.applicationInfo.data?.createable === true && !this.creatingApplication;
     }
 
     get targetId() {
@@ -154,12 +161,16 @@ export default class CareerHubUpdateReview extends LightningElement {
         this.busy = true;
         this.error = undefined;
         this.creatingApplication = false;
+        this.dismissing = false;
+        this.resolutionAccount = undefined;
         this.item = undefined;
         this.target = undefined;
         try {
-            this.rows = (await queue({ completed: this.completed })).map(row => {
+            const rows = this.showDismissed ? await dismissedHistory() : await queue({ completed: this.completed });
+            this.rows = rows.map(row => {
                 const id = row.Source_Record_Key__c?.match(/^gmail:([0-9a-f]{1,16})$/)?.[1];
-                return { ...row, source: id && `https://mail.google.com/mail/u/0/#all/${id}`,
+                return { ...row, employerDisplay: row.Resolved_Employer__r?.Name || row.Employer_Name__c,
+                    dismissedBy: row.Dismissed_By__r?.Name, source: id && `https://mail.google.com/mail/u/0/#all/${id}`,
                     recordUrl: row.Job_Application__c && `/lightning/r/Job_Application__c/${row.Job_Application__c}/view` };
             });
         } catch (error) {
@@ -172,8 +183,80 @@ export default class CareerHubUpdateReview extends LightningElement {
 
     toggle(event) {
         this.completed = event.target.checked;
+        this.showDismissed = false;
         this.notice = undefined;
         this.refresh();
+    }
+
+    toggleDismissed(event) {
+        this.showDismissed = event.target.checked;
+        this.completed = false;
+        this.notice = undefined;
+        this.refresh();
+    }
+
+    selectResolutionAccount(event) {
+        this.resolutionAccount = event.detail.recordId;
+    }
+
+    get resolveDisabled() {
+        return this.reviewControlsDisabled || !this.resolutionAccount;
+    }
+
+    get dismissDisabled() {
+        return this.reviewControlsDisabled || !this.dismissalReason?.trim();
+    }
+
+    async saveEmployerResolution() {
+        if (this.resolveDisabled) return;
+        const updateId = this.item.Id;
+        this.busy = true;
+        this.error = undefined;
+        try {
+            await resolveEmployer({ updateId, accountId: this.resolutionAccount,
+                expectedVersion: this.item.SystemModstamp });
+            this.notice = 'Employer resolved. The update still needs approval.';
+            await this.refresh();
+            this.item = this.rows.find(row => row.Id === updateId);
+            if (this.item) {
+                this.candidates = [];
+                this.candidates = await matches({ updateId });
+                this.focusReviewPreview = true;
+            }
+        } catch (error) {
+            this.handleError(error);
+        } finally {
+            this.busy = false;
+        }
+    }
+
+    openDismissal() {
+        this.dismissalReason = '';
+        this.dismissing = true;
+    }
+
+    cancelDismissal() {
+        this.dismissing = false;
+    }
+
+    changeDismissalReason(event) {
+        this.dismissalReason = event.detail.value;
+    }
+
+    async confirmDismissal() {
+        if (this.dismissDisabled) return;
+        this.busy = true;
+        this.error = undefined;
+        try {
+            await dismiss({ updateId: this.item.Id, reason: this.dismissalReason,
+                expectedVersion: this.item.SystemModstamp });
+            this.notice = 'Update dismissed. No job application was changed.';
+            await this.refresh();
+        } catch (error) {
+            this.handleError(error);
+        } finally {
+            this.busy = false;
+        }
     }
 
     async preview(event) {
@@ -182,6 +265,8 @@ export default class CareerHubUpdateReview extends LightningElement {
         this.notice = undefined;
         this.target = undefined;
         this.creatingApplication = false;
+        this.dismissing = false;
+        this.resolutionAccount = undefined;
         this.item = undefined;
         const id = event.currentTarget.dataset.id;
         try {
@@ -201,7 +286,7 @@ export default class CareerHubUpdateReview extends LightningElement {
     }
 
     get employerName() {
-        return this.item?.Employer_Name__c?.trim();
+        return this.item?.employerDisplay?.trim();
     }
 
     get multipleEmployers() {

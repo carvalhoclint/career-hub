@@ -51,6 +51,44 @@ private class CareerHubApplicationUpdateTest {
     }
 
     @IsTest
+    static void resolvesUnknownEmployerByAccountAndDismissesWithoutChangingApplication() {
+        System.runAs(reviewer()) {
+            Account employer = new Account(Name = 'Shared Employer');
+            insert as system employer;
+            Account otherEmployer = new Account(Name = 'Different Employer');
+            insert as system otherEmployer;
+            Job_Application__c target = application(employer.Id, 'test:resolved-target');
+            application(otherEmployer.Id, 'test:resolved-other');
+            Application_Update__c item = stage('gmail:00000000000000a4', 'Rejected');
+            item.Employer_Name__c = null;
+            update as system item;
+
+            Application_Update__c pending = CareerHubApplicationUpdate.queue(false)[0];
+            System.assertEquals(0, CareerHubApplicationUpdate.matches(item.Id).size());
+            CareerHubApplicationUpdate.resolveEmployer(item.Id, employer.Id, pending.SystemModstamp);
+            List<Job_Application__c> matches = CareerHubApplicationUpdate.matches(item.Id);
+            System.assertEquals(1, matches.size());
+            System.assertEquals(target.Id, matches[0].Id);
+            pending = CareerHubApplicationUpdate.queue(false)[0];
+            System.assertEquals(null, pending.Employer_Name__c, 'Preserve the original evidence.');
+            CareerHubApplicationUpdate.dismiss(item.Id, 'Duplicate notification', pending.SystemModstamp);
+
+            System.assertEquals(0, CareerHubApplicationUpdate.queue(false).size());
+            System.assertEquals(0, CareerHubApplicationUpdate.queue(true).size());
+            Application_Update__c dismissed = CareerHubApplicationUpdate.dismissedHistory()[0];
+            System.assertEquals('Duplicate notification', dismissed.Dismissal_Reason__c);
+            System.assertEquals(UserInfo.getUserId(),
+                [SELECT Dismissed_By__c FROM Application_Update__c WHERE Id = :item.Id].Dismissed_By__c);
+            try {
+                CareerHubApplicationUpdate.approve(item.Id, target.Id, matches[0].SystemModstamp, pending.SystemModstamp);
+                System.assert(false, 'A dismissed update cannot be approved.');
+            } catch (AuraHandledException expected) {
+                System.assertEquals('Applied', [SELECT Stage__c FROM Job_Application__c WHERE Id = :target.Id].Stage__c);
+            }
+        }
+    }
+
+    @IsTest
     static void approvesOnlySelectedRequisitionAndIgnoresReplay() {
         System.runAs(reviewer()) {
             Account employer = new Account(Name = 'Synthetic Employer');
