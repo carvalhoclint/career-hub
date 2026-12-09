@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ValidationRule xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Valid_Source_Record_Key</fullName>
+    <active>true</active>
+    <errorConditionFormula>NOT(REGEX(Source_Record_Key__c, "gmail:[0-9a-f]{1,16}"))</errorConditionFormula>
+    <errorDisplayField>Source_Record_Key__c</errorDisplayField>
+    <errorMessage>Enter a Gmail message key in the form gmail: plus the hexadecimal message ID.</errorMessage>
+</ValidationRule>

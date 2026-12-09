@@ -53,6 +53,10 @@ The intake queue requires a reviewer to select **Check and Import** before creat
 
 See the [application intake documentation](salesforce/docs/application-intake-queue.md) for the process diagram, source-key conventions, deployment instructions and seven manual acceptance test scenarios.
 
+## Existing application updates
+
+The [Application Update Review tab](salesforce/docs/application-update-review.md) lets a reviewer choose an existing application, preview the suggested stage and note, and approve the update in Salesforce. Admins stage verified emails manually; the unique Gmail source key protects against replay.
+
 ## Agentforce development
 
 The [Agentforce intake feature branch](https://github.com/carvalhoclint/career-hub/tree/codex/career-hub-intake-agent) contains agent configuration, Apex actions and tests for AI-assisted application intake. This work is separate from the main-branch baseline; it should not be interpreted as a completed production deployment.

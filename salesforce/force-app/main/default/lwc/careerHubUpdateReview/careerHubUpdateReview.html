@@ -1,0 +1,56 @@
+<template>
+    <lightning-card title="Application Update Review">
+        <div class="slds-var-p-around_medium">
+            <lightning-input type="toggle" label="Show approved history" checked={completed}
+                onchange={toggle} disabled={busy}></lightning-input>
+            <lightning-button label="Refresh" onclick={refresh} disabled={busy}></lightning-button>
+            <template lwc:if={busy}>
+                <lightning-spinner size="small" alternative-text="Loading updates"></lightning-spinner>
+            </template>
+            <template lwc:if={error}><p role="alert" class="slds-text-color_error">{error}</p></template>
+            <template lwc:if={notice}><p role="status">{notice}</p></template>
+            <template lwc:if={empty}><p>No updates in this view.</p></template>
+            <ul class="slds-has-dividers_bottom-space">
+                <template for:each={rows} for:item="row">
+                    <li key={row.Id} class="slds-item slds-var-p-vertical_small">
+                        <strong>{row.Employer_Name__c} — {row.Job_Title__c}</strong>
+                        <p>{row.Update_Type__c} · {row.Email_Date__c} (Toronto)</p>
+                        <p lwc:if={row.Interview_Timing__c}>Interview (Toronto): {row.Interview_Timing__c}</p>
+                        <a lwc:if={row.source} href={row.source} target="_blank" rel="noopener noreferrer">Source email</a>
+                        <template lwc:if={completed}>
+                            <p><a href={row.recordUrl}>Matched application</a> · {row.Previous_Stage__c} → {row.Applied_Stage__c}</p>
+                            <p>{row.Suggested_Note__c}</p>
+                            <lightning-formatted-date-time value={row.Approved_At__c} year="numeric"
+                                month="short" day="2-digit" hour="2-digit" minute="2-digit"
+                                time-zone="America/Toronto"></lightning-formatted-date-time>
+                        </template>
+                        <template lwc:else>
+                            <lightning-button class="slds-var-m-left_small" label="Review update" data-id={row.Id}
+                                onclick={preview} disabled={busy}></lightning-button>
+                        </template>
+                    </li>
+                </template>
+            </ul>
+            <template lwc:if={showReview}>
+                <section aria-label="Approval preview" class="slds-box slds-var-m-top_medium">
+                    <h2 class="slds-text-heading_small">{item.Name}: {item.Employer_Name__c} — {item.Job_Title__c}</h2>
+                    <p>Suggested note: {item.Suggested_Note__c}</p>
+                    <p lwc:if={noMatches}>No applications matched this employer. Verify the employer name and record access before approving.</p>
+                    <template lwc:else>
+                        <lightning-combobox label="Choose the matching application" placeholder="Select an application"
+                            options={options} value={targetId} onchange={select} disabled={busy}></lightning-combobox>
+                        <template lwc:if={target}>
+                            <p>Stage: {target.Stage__c} → {nextStage}</p>
+                            <p><a href={target.recordUrl} target="_blank" rel="noopener noreferrer">Open application to verify requisition</a></p>
+                            <p lwc:if={target.Source_Job_Key__c}>Application source key: {target.Source_Job_Key__c}</p>
+                            <p lwc:if={target.Posting_URL__c}>Posting: {target.Posting_URL__c}</p>
+                            <p>The approved note will appear in the linked application update history.</p>
+                        </template>
+                        <lightning-button label="Approve update" variant="brand" onclick={confirm}
+                            disabled={approvalDisabled}></lightning-button>
+                    </template>
+                </section>
+            </template>
+        </div>
+    </lightning-card>
+</template>
