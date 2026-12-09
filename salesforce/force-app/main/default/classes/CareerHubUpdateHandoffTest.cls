@@ -10,19 +10,19 @@ private class CareerHubUpdateHandoffTest {
             HttpResponse response = new HttpResponse();
             response.setStatusCode(statusCode);
             if (request.getMethod() == 'POST') {
-                System.assertEquals('callout:Career_Hub_Cloud_Run/v2/projects/career-hub-512720/locations/us-central1/jobs/career-hub-update-handoff:run', request.getEndpoint());
+                System.assertEquals('https://cloud-run.example/v2/projects/career-hub-512720/locations/us-central1/jobs/career-hub-update-handoff:run', request.getEndpoint());
                 System.assertEquals('{}', request.getBody());
                 response.setBody(JSON.serialize(new Map<String, Object>{ 'name' => OPERATION }));
             } else {
-                System.assertEquals('callout:Career_Hub_Cloud_Run/v2/' + OPERATION, request.getEndpoint());
+                System.assertEquals('https://cloud-run.example/v2/' + OPERATION, request.getEndpoint());
                 response.setBody(statusBody);
             }
             return response;
         }
     }
 
-    @IsTest
-    static void startsFixedJobAndReadsOperation() {
+    @TestSetup
+    static void createOperator() {
         PermissionSet access = [SELECT Id FROM PermissionSet
             WHERE Name = 'Career_Hub_Handoff_Operator' WITH SYSTEM_MODE LIMIT 1];
         User operator = new User(Alias = 'chuop', Email = 'operator@example.com',
@@ -31,7 +31,14 @@ private class CareerHubUpdateHandoffTest {
             Username = 'handoff-' + EncodingUtil.convertToHex(Crypto.generateAesKey(128)) + '@example.com');
         insert as system operator;
         insert as system new PermissionSetAssignment(AssigneeId = operator.Id, PermissionSetId = access.Id);
+    }
+
+    @IsTest
+    static void startsFixedJobAndReadsOperation() {
+        User operator = [SELECT Id FROM User WHERE Alias = 'chuop' AND LastName = 'Handoff Test'
+            AND Username LIKE 'handoff-%@example.com' WITH SYSTEM_MODE LIMIT 1];
         System.runAs(operator) {
+            CareerHubUpdateHandoff.cloudEndpoint = 'https://cloud-run.example/v2/';
             CloudMock mock = new CloudMock();
             Test.setMock(HttpCalloutMock.class, mock);
             String id = CareerHubUpdateHandoff.startHandoff();
